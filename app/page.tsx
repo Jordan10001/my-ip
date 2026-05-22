@@ -1,65 +1,170 @@
-import Image from "next/image";
+"use client";
+
+import React, { useEffect, useState } from "react";
+import { fetchClientIPs, fetchGeoIP, fetchWeather } from "../lib/api";
+import { GeoIPResponse, WeatherData } from "../types";
+
+// Import modular components
+import Header from "../components/Header";
+import Footer from "../components/Footer";
+import ErrorBanner from "../components/ErrorBanner";
+import ClientIpSignature from "../components/ClientIpSignature";
+import SearchBox from "../components/SearchBox";
+import GeoDetails from "../components/GeoDetails";
+import ClientEnvironment from "../components/ClientEnvironment";
+import MapWidget from "../components/MapWidget";
+import WeatherWidget from "../components/WeatherWidget";
+import LatencyWidget from "../components/LatencyWidget";
+import QueryMetadataSummary from "../components/QueryMetadataSummary";
 
 export default function Home() {
+  // Client IP Auto-Detection States
+  const [ipv4, setIpv4] = useState<string>("");
+  const [ipv6, setIpv6] = useState<string>("");
+  const [isLoadingIPs, setIsLoadingIPs] = useState<boolean>(false);
+  
+  // Search / Lookup States
+  const [externalSearchInput, setExternalSearchInput] = useState<string>("");
+  const [currentQuery, setCurrentQuery] = useState<string>("");
+  const [geoData, setGeoData] = useState<GeoIPResponse | null>(null);
+  const [isGeoLoading, setIsGeoLoading] = useState<boolean>(false);
+  const [geoError, setGeoError] = useState<string>("");
+
+  // Weather Widget States
+  const [weatherData, setWeatherData] = useState<WeatherData | null>(null);
+  const [isWeatherLoading, setIsWeatherLoading] = useState<boolean>(false);
+  const [weatherError, setWeatherError] = useState<string>("");
+
+  // Fetch client IPs and check permalinks on load
+  useEffect(() => {
+    const initializeApp = async () => {
+      setIsLoadingIPs(true);
+      const ips = await fetchClientIPs();
+      setIpv4(ips.ipv4);
+      setIpv6(ips.ipv6);
+      setIsLoadingIPs(false);
+
+      // Check URL parameters for search query
+      const params = new URLSearchParams(window.location.search);
+      const urlQuery = params.get("query");
+
+      if (urlQuery) {
+        const trimmedQuery = urlQuery.trim();
+        setExternalSearchInput(trimmedQuery);
+        handleSearch(trimmedQuery);
+      } else {
+        // Fallback to detected IPv4/IPv6 for default loading
+        const defaultSearch = ips.ipv4 !== "Not Detected" ? ips.ipv4 : (ips.ipv6.length > 20 ? "" : ips.ipv6);
+        handleSearch(defaultSearch);
+      }
+    };
+
+    initializeApp();
+  }, []);
+
+  // Search geolocations and atmospheric weather
+  const handleSearch = async (query: string) => {
+    setIsGeoLoading(true);
+    setGeoError("");
+    setWeatherData(null);
+    setWeatherError("");
+
+    try {
+      const data = await fetchGeoIP(query);
+      setGeoData(data);
+      setCurrentQuery(data.query || query);
+
+      // If coordinates are resolved, trigger weather fetch
+      if (data.lat !== undefined && data.lon !== undefined) {
+        fetchWeatherDetails(data.lat, data.lon);
+      } else {
+        setWeatherError("GPS coordinates unavailable for current target.");
+      }
+    } catch (err: any) {
+      setGeoError(err.message || "Network request failure lookup coordinates.");
+      console.error(err);
+    } finally {
+      setIsGeoLoading(false);
+    }
+  };
+
+  // Weather query from coordinates
+  const fetchWeatherDetails = async (latitude: number, longitude: number) => {
+    setIsWeatherLoading(true);
+    setWeatherError("");
+    try {
+      const data = await fetchWeather(latitude, longitude);
+      setWeatherData(data);
+    } catch (err: any) {
+      setWeatherError(err.message || "Failed to parse local atmospheric data.");
+    } finally {
+      setIsWeatherLoading(false);
+    }
+  };
+
+  // Reload client connection IPs manually
+  const triggerClientIpDetect = async () => {
+    setIsLoadingIPs(true);
+    const ips = await fetchClientIPs();
+    setIpv4(ips.ipv4);
+    setIpv6(ips.ipv6);
+    setIsLoadingIPs(false);
+  };
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <div className="min-h-screen bg-neutral-50 text-neutral-900 font-sans antialiased selection:bg-neutral-900 selection:text-white" id="main-app-container">
+      {/* Top Header Section */}
+      <Header isLoadingIPs={isLoadingIPs} onRefresh={triggerClientIpDetect} />
+
+      {/* Main Core Body */}
+      <main className="max-w-7xl mx-auto px-6 py-8" id="dashboard-content">
+        
+        {/* Connection Dual-Stack status component */}
+        <ClientIpSignature ipv4={ipv4} ipv6={ipv6} isLoading={isLoadingIPs} />
+
+        {/* Search input component */}
+        <SearchBox onSearch={handleSearch} isGeoLoading={isGeoLoading} externalSearchInput={externalSearchInput} />
+
+        {/* Dynamic State Error Feedback */}
+        <ErrorBanner message={geoError} />
+
+        {/* Main Grid Layout */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8" id="grid-columns">
+          
+          {/* Left Column (Span 5): Geolocation properties & environment signals */}
+          <div className="lg:col-span-5 space-y-8" id="left-diagnostic-column">
+            
+            <GeoDetails geoData={geoData} weatherData={weatherData} isGeoLoading={isGeoLoading} currentQuery={currentQuery} />
+
+            <QueryMetadataSummary />
+
+            <ClientEnvironment />
+
+          </div>
+
+          {/* Right Column (Span 7): Interactive Map, Weather Widget and Latency Utility */}
+          <div className="lg:col-span-7 space-y-8" id="right-utility-column">
+            
+            {/* Dynamic Map Component */}
+            <MapWidget geoData={geoData} />
+
+            {/* Split utility row: Weather atmospheric & latency widget */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+              
+              <WeatherWidget weatherData={weatherData} isWeatherLoading={isWeatherLoading} weatherError={weatherError} geoData={geoData} />
+
+              <LatencyWidget />
+
+            </div>
+
+          </div>
+
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
+
       </main>
+
+      {/* Clean Monochrome Footer */}
+      <Footer />
     </div>
   );
 }
