@@ -109,6 +109,15 @@ export default function Home() {
     setIpv4(ips.ipv4);
     setIpv6(ips.ipv6);
     setIsLoadingIPs(false);
+
+    // Fallback to detected IPv4/IPv6 for default loading
+    const defaultSearch = ips.ipv4 !== "Not Detected" ? ips.ipv4 : (ips.ipv6.length > 20 ? "" : ips.ipv6);
+    
+    // Sync external search input so the input box shows the newly detected IP
+    setExternalSearchInput(defaultSearch);
+    
+    // Automatically trigger full search reload (coordinates, table, weather, map)
+    handleSearch(defaultSearch);
   };
 
   return (
